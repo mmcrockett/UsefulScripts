@@ -524,16 +524,21 @@ function undoPreviousJava {
     unset M2_HOME
   fi
 }
+_MP3_TAGS_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../BashScripts" && pwd)/clean_mp3_tags.py"
 function rename_mp3_to_mike_format() {
   local SCRIPT="${FUNCNAME[0]}"
+  local MP3_PYTHON="${HOME}/.local/share/usefulscripts/mp3-venv/bin/python3"
+  if [ ! -x "${MP3_PYTHON}" ]; then
+    MP3_PYTHON="python3"
+  fi
+  local FULLPATH
 
   for FULLPATH in "$@"; do
     logArgs "Processing '${FULLPATH}'."
     local FILENAME="${FULLPATH##*/}"
     local FILENAME_BASE="${FILENAME%.mp3}"
     local DIRECTORY="${FULLPATH%/*}"
-    local ARTIST="$(mp3info -p "%a" "${FULLPATH}")"
-    local TRACK_TITLE="$(mp3info -p "%t" "${FULLPATH}")"
+    local ARTIST TRACK_TITLE ALBUM
     local NEW_FILE=""
     local ANSWER=""
 
@@ -541,32 +546,38 @@ function rename_mp3_to_mike_format() {
       DIRECTORY="${PWD}"
     fi
 
-    if [ -z "${TRACK_TITLE}" ]; then
-      TRACK_TITLE="$(trim ${FILENAME_BASE##*-})"
-    fi
+    ARTIST="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" artist --fallback "${FILENAME_BASE%-*}")" || return $?
+    TRACK_TITLE="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" title --fallback "${FILENAME_BASE##*-}")" || return $?
+    ALBUM="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" album)" || return $?
 
-    if [ -z "${ARTIST}" ]; then
-      ARTIST="$(trim ${FILENAME_BASE%-*})"
-    fi
-
-    printf "Enter artist or return for '${ARTIST}'? "
-    read ANSWER
+    printf "Enter artist or return for '%s'? " "${ARTIST}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
     
     if [[ "" != "${ANSWER}" ]]; then
       ARTIST="${ANSWER}"
     fi
 
-    printf "Enter track title or return for '${TRACK_TITLE}'? "
-    read ANSWER
+    printf "Enter track title or return for '%s'? " "${TRACK_TITLE}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
     
     if [[ "" != "${ANSWER}" ]]; then
       TRACK_TITLE="${ANSWER}"
     fi
 
-    NEW_FILE="${DIRECTORY}/$(removeUnwantedCharacters "${ARTIST}")_$(removeUnwantedCharacters "${TRACK_TITLE}").mp3"
+    printf "Enter album or return for '%s'? " "${ALBUM}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
+    if [[ "" != "${ANSWER}" ]]; then
+      ALBUM="${ANSWER}"
+    fi
 
-    logCmnd mv "${FULLPATH}" "${NEW_FILE}"
-    logCmnd mp3info -n "" -l "" -y "" -a "${ARTIST}" -c "" -t "${TRACK_TITLE}" "${NEW_FILE}"
+    if [ -z "${ARTIST}" ] || [ -z "${TRACK_TITLE}" ]; then
+      abort "Artist and track title must not be empty."
+      return 1
+    fi
+
+    NEW_FILE="${DIRECTORY}/$(removeUnwantedCharacters "${ARTIST}")_$(removeUnwantedCharacters "${TRACK_TITLE}").mp3"
+    logCmnd "${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" write "${FULLPATH}" \
+      --destination "${NEW_FILE}" --artist "${ARTIST}" --title "${TRACK_TITLE}" --album "${ALBUM}" || return $?
   done
 }
 function find-grep() {

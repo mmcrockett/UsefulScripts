@@ -84,7 +84,12 @@ function git-pr-status-for-local-branches {
 
   [ -z "${SEARCH}" ] && return 0
 
-  ghcli pr list --state all --limit 200 --search "${SEARCH}" \
+  local ORIGIN_REPO="$("$_git_cmd" remote get-url origin 2>/dev/null | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
+  local REPO_ARGS=()
+
+  [ -n "${ORIGIN_REPO}" ] && REPO_ARGS=(--repo "${ORIGIN_REPO}")
+
+  ghcli pr list "${REPO_ARGS[@]}" --state all --limit 200 --search "${SEARCH}" \
     --json headRefName,state,url,mergedAt,closedAt \
     --jq 'group_by(.headRefName)
           | map((map(select(.state == "OPEN")) | first)

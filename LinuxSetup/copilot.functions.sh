@@ -23,6 +23,6 @@ function copilot {
     -*|app|login|help|init|config|update|version|workflow|sessions|memories|plugin|mcp|skill|instruction|lsp|sandbox|completion)
       command copilot "$@" ;;
     *)
-      command copilot --name "${session_name}" -i "$*" ;;
+      command copilot --plan --name "${session_name}" -i "$*" ;;
   esac
 }
