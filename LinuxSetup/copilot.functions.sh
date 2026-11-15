@@ -7,6 +7,7 @@ function copilot {
   local last_dir="${PWD##*/}"
   local session_name="${last_dir}"
   [[ $# -gt 0 ]] && session_name+=" $*"
+  session_name="$(printf '%s' "$session_name" | LC_ALL=C tr -d '[:cntrl:]')"
   if (( ${#session_name} > 100 )); then
     session_name="${session_name:0:101}"
     session_name="${session_name%[[:space:]]*}"
