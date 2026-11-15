@@ -1018,6 +1018,26 @@ function pbcopy {
     cat "${1}" | command pbcopy
   fi
 }
+unalias ccat 2>/dev/null
+
+# SCM Breeze wraps commands once at load, before our functions exist; rerun its wrapper for these.
+function scmb_wrap {
+  declare -F _git_wrap_commands >/dev/null || return 0
+  local scmb_wrapped_shell_commands=("${@}")
+  _git_wrap_commands
+}
+
+function ccat {
+  local BG="${COLORFGBG##*;}"
+  local MODE="light"
+
+  if [[ "${BG}" =~ ^[0-68]$ ]]; then
+    MODE="dark"
+  fi
+
+  command ccat --bg="${MODE}" "${@}"
+}
+scmb_wrap ccat
 [[ -s "${LINUX_SETUP_DIR}/git.functions.sh" ]] && source "${LINUX_SETUP_DIR}/git.functions.sh"
 [[ -s "${LINUX_SETUP_DIR}/docker.functions.sh" ]] && source "${LINUX_SETUP_DIR}/docker.functions.sh"
 [[ -s "${LINUX_SETUP_DIR}/llm-helper.sh" ]] && source "${LINUX_SETUP_DIR}/llm-helper.sh"
