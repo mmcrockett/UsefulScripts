@@ -25,5 +25,6 @@ alias ssh-gcp-rails-instance="ssh -i ${HOME}/.ssh/gcp-rails-instance google@34.7
 alias ssh-dh="ssh -i ssh -i ${HOME}/.ssh/mmcrockett.rsa"
 alias firefox-prune-180-days="firefox-prune-storage --days 180 --delete"
 alias cl="claude"
+alias cl-fable="cl --model claude-fable-5-2"
 alias xo="copilot"
 alias mission-control='open -a "Mission Control"'
