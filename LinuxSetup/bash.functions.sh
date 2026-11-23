@@ -61,62 +61,12 @@ function brew-upgrade-mcrockett {
   TODAY="$(date +%F)"
 
   local STAMP_FILE="${TMPDIR:-/tmp}/brew-update.last"
+  [ -f "${STAMP_FILE}" ] && [ "$(cat "${STAMP_FILE}")" = "${TODAY}" ] && return 0
 
-  if [ ! -f "${STAMP_FILE}" ] || [ "$(cat "${STAMP_FILE}")" != "${TODAY}" ]; then
-    echo "Running daily Homebrew update..."
-    if brew update -q; then
-      echo "${TODAY}" > "${STAMP_FILE}"
-      brew-upgrade-formulae
-    fi
-  fi
-
-  local CASK_STAMP_FILE="${TMPDIR:-/tmp}/brew-cask-upgrade.last"
-
-  if [ ! -f "${CASK_STAMP_FILE}" ] || [ -n "$(find "${CASK_STAMP_FILE}" -mtime +7 2>/dev/null)" ]; then
-    touch "${CASK_STAMP_FILE}"
-    brew-upgrade-casks
-  fi
-}
-function brew-upgrade-formulae {
-  local TODAY
-  TODAY="$(date +%F)"
-
-  local OUTDATED_FORMULAE="$(brew outdated --formula --quiet)"
-
-  if [ -n "${OUTDATED_FORMULAE}" ]; then
-    echo "Upgrading Homebrew formulae: ${OUTDATED_FORMULAE}"
-    HOMEBREW_NO_ASK=1 brew upgrade --formula -q > "/tmp/brew-upgrade-${TODAY}.log" 2>&1 &
-  else
-    echo "All Homebrew formulae are up to date."
-  fi
-}
-function brew-upgrade-casks {
-  local TODAY
-  TODAY="$(date +%F)"
-
-  local OUTDATED_CASKS="$(brew outdated --cask --quiet)"
-
-  if [ -z "${OUTDATED_CASKS}" ]; then
-    echo "All Homebrew casks are up to date."
-    return 0
-  fi
-
-  local CASK
-  local BG_CASKS=()
-
-  for CASK in ${OUTDATED_CASKS}; do
-    if [ "${CASK}" = "aptible" ]; then
-      echo "Upgrading Homebrew cask aptible (needs sudo, running in foreground)..."
-      HOMEBREW_NO_ASK=1 brew upgrade --cask aptible
-    else
-      BG_CASKS+=("${CASK}")
-    fi
-  done
-
-  if [ "${#BG_CASKS[@]}" -gt 0 ]; then
-    echo "Upgrading Homebrew casks: ${BG_CASKS[*]}"
-    HOMEBREW_NO_ASK=1 brew upgrade --cask "${BG_CASKS[@]}" -q > "/tmp/brew-cask-upgrade-${TODAY}.log" 2>&1 &
-  fi
+  echo "Running daily Homebrew update and upgrade..."
+  brew update -q || return $?
+  echo "${TODAY}" > "${STAMP_FILE}"
+  HOMEBREW_NO_ASK=1 brew upgrade
 }
 function updateScripts {
   local HERE="${PWD}"
