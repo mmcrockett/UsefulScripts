@@ -61,62 +61,12 @@ function brew-upgrade-mcrockett {
   TODAY="$(date +%F)"
 
   local STAMP_FILE="${TMPDIR:-/tmp}/brew-update.last"
+  [ -f "${STAMP_FILE}" ] && [ "$(cat "${STAMP_FILE}")" = "${TODAY}" ] && return 0
 
-  if [ ! -f "${STAMP_FILE}" ] || [ "$(cat "${STAMP_FILE}")" != "${TODAY}" ]; then
-    echo "Running daily Homebrew update..."
-    if brew update -q; then
-      echo "${TODAY}" > "${STAMP_FILE}"
-      brew-upgrade-formulae
-    fi
-  fi
-
-  local CASK_STAMP_FILE="${TMPDIR:-/tmp}/brew-cask-upgrade.last"
-
-  if [ ! -f "${CASK_STAMP_FILE}" ] || [ -n "$(find "${CASK_STAMP_FILE}" -mtime +7 2>/dev/null)" ]; then
-    touch "${CASK_STAMP_FILE}"
-    brew-upgrade-casks
-  fi
-}
-function brew-upgrade-formulae {
-  local TODAY
-  TODAY="$(date +%F)"
-
-  local OUTDATED_FORMULAE="$(brew outdated --formula --quiet)"
-
-  if [ -n "${OUTDATED_FORMULAE}" ]; then
-    echo "Upgrading Homebrew formulae: ${OUTDATED_FORMULAE}"
-    HOMEBREW_NO_ASK=1 brew upgrade --formula -q > "/tmp/brew-upgrade-${TODAY}.log" 2>&1 &
-  else
-    echo "All Homebrew formulae are up to date."
-  fi
-}
-function brew-upgrade-casks {
-  local TODAY
-  TODAY="$(date +%F)"
-
-  local OUTDATED_CASKS="$(brew outdated --cask --quiet)"
-
-  if [ -z "${OUTDATED_CASKS}" ]; then
-    echo "All Homebrew casks are up to date."
-    return 0
-  fi
-
-  local CASK
-  local BG_CASKS=()
-
-  for CASK in ${OUTDATED_CASKS}; do
-    if [ "${CASK}" = "aptible" ]; then
-      echo "Upgrading Homebrew cask aptible (needs sudo, running in foreground)..."
-      HOMEBREW_NO_ASK=1 brew upgrade --cask aptible
-    else
-      BG_CASKS+=("${CASK}")
-    fi
-  done
-
-  if [ "${#BG_CASKS[@]}" -gt 0 ]; then
-    echo "Upgrading Homebrew casks: ${BG_CASKS[*]}"
-    HOMEBREW_NO_ASK=1 brew upgrade --cask "${BG_CASKS[@]}" -q > "/tmp/brew-cask-upgrade-${TODAY}.log" 2>&1 &
-  fi
+  echo "Running daily Homebrew update and upgrade..."
+  brew update -q || return $?
+  echo "${TODAY}" > "${STAMP_FILE}"
+  HOMEBREW_NO_ASK=1 brew upgrade
 }
 function updateScripts {
   local HERE="${PWD}"
@@ -524,16 +474,21 @@ function undoPreviousJava {
     unset M2_HOME
   fi
 }
+_MP3_TAGS_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../BashScripts" && pwd)/clean_mp3_tags.py"
 function rename_mp3_to_mike_format() {
   local SCRIPT="${FUNCNAME[0]}"
+  local MP3_PYTHON="${HOME}/.local/share/usefulscripts/mp3-venv/bin/python3"
+  if [ ! -x "${MP3_PYTHON}" ]; then
+    MP3_PYTHON="python3"
+  fi
+  local FULLPATH
 
   for FULLPATH in "$@"; do
     logArgs "Processing '${FULLPATH}'."
     local FILENAME="${FULLPATH##*/}"
     local FILENAME_BASE="${FILENAME%.mp3}"
     local DIRECTORY="${FULLPATH%/*}"
-    local ARTIST="$(mp3info -p "%a" "${FULLPATH}")"
-    local TRACK_TITLE="$(mp3info -p "%t" "${FULLPATH}")"
+    local ARTIST TRACK_TITLE ALBUM
     local NEW_FILE=""
     local ANSWER=""
 
@@ -541,32 +496,38 @@ function rename_mp3_to_mike_format() {
       DIRECTORY="${PWD}"
     fi
 
-    if [ -z "${TRACK_TITLE}" ]; then
-      TRACK_TITLE="$(trim ${FILENAME_BASE##*-})"
-    fi
+    ARTIST="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" artist --fallback "${FILENAME_BASE%-*}")" || return $?
+    TRACK_TITLE="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" title --fallback "${FILENAME_BASE##*-}")" || return $?
+    ALBUM="$("${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" suggest "${FULLPATH}" album)" || return $?
 
-    if [ -z "${ARTIST}" ]; then
-      ARTIST="$(trim ${FILENAME_BASE%-*})"
-    fi
-
-    printf "Enter artist or return for '${ARTIST}'? "
-    read ANSWER
+    printf "Enter artist or return for '%s'? " "${ARTIST}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
     
     if [[ "" != "${ANSWER}" ]]; then
       ARTIST="${ANSWER}"
     fi
 
-    printf "Enter track title or return for '${TRACK_TITLE}'? "
-    read ANSWER
+    printf "Enter track title or return for '%s'? " "${TRACK_TITLE}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
     
     if [[ "" != "${ANSWER}" ]]; then
       TRACK_TITLE="${ANSWER}"
     fi
 
-    NEW_FILE="${DIRECTORY}/$(removeUnwantedCharacters "${ARTIST}")_$(removeUnwantedCharacters "${TRACK_TITLE}").mp3"
+    printf "Enter album or return for '%s'? " "${ALBUM}"
+    IFS= read -r ANSWER || { abort "Input ended before confirmation."; return 1; }
+    if [[ "" != "${ANSWER}" ]]; then
+      ALBUM="${ANSWER}"
+    fi
 
-    logCmnd mv "${FULLPATH}" "${NEW_FILE}"
-    logCmnd mp3info -n "" -l "" -y "" -a "${ARTIST}" -c "" -t "${TRACK_TITLE}" "${NEW_FILE}"
+    if [ -z "${ARTIST}" ] || [ -z "${TRACK_TITLE}" ]; then
+      abort "Artist and track title must not be empty."
+      return 1
+    fi
+
+    NEW_FILE="${DIRECTORY}/$(removeUnwantedCharacters "${ARTIST}")_$(removeUnwantedCharacters "${TRACK_TITLE}").mp3"
+    logCmnd "${MP3_PYTHON}" "${_MP3_TAGS_SCRIPT}" write "${FULLPATH}" \
+      --destination "${NEW_FILE}" --artist "${ARTIST}" --title "${TRACK_TITLE}" --album "${ALBUM}" || return $?
   done
 }
 function find-grep() {
@@ -833,12 +794,20 @@ function to_24h_compact {
 
   printf '%02d%s%s' "${h}" "${m}" "${s}"
 }
-# in .bashrc Start screenshotRenamer once per login shell
-#if [[ $- == *i* ]] && command -v fswatch >/dev/null 2>&1; then
-# if ! pgrep -f "fswatch ${HOME}/tmp" >/dev/null 2>&1; then
-#   ( screenshotRenamer ) >/tmp/screenshotRenamer.out.log 2>/tmp/screenshotRenamer.err.log & disown
-# fi
-#fi
+function startScreenshotRenamer {
+  [ -n "$(isMac)" ] && [[ $- == *i* && -t 0 && -n "${TERM_PROGRAM}" ]] || return 0
+  command -v fswatch >/dev/null 2>&1 || return 0
+  pgrep -f "fswatch ${HOME}/tmp" >/dev/null 2>&1 && return 0
+
+  local lock=/tmp/screenshotRenamer.lock
+  if ! mkdir "${lock}" 2>/dev/null; then
+    kill -0 "$(cat "${lock}/pid" 2>/dev/null)" 2>/dev/null && return 0
+    rm -rf "${lock}"
+    mkdir "${lock}" 2>/dev/null || return 0
+  fi
+
+  ( echo "${BASHPID}" > "${lock}/pid"; screenshotRenamer ) >/tmp/screenshotRenamer.out.log 2>/tmp/screenshotRenamer.err.log & disown
+}
 function screenshotRenamer {
   local FOLDER=~/tmp
 
@@ -862,7 +831,7 @@ function screenshotRenamer {
       rm -f "${dir}"/ss-latest.*
       ln -sf "${new_name}" "${dir}/ss-latest.${ext}"
 
-      if ! osascript -e "set the clipboard to (read (POSIX file \"${dir}/${new_name}\") as «class PNGf»)"; then
+      if ! osascript -e 'use scripting additions' -e "set the clipboard to (read (POSIX file \"${dir}/${new_name}\") as «class PNGf»)"; then
         echo "screenshotRenamer: failed to set clipboard for ${new_name}" >&2
       fi
 
@@ -1007,6 +976,26 @@ function pbcopy {
     cat "${1}" | command pbcopy
   fi
 }
+unalias ccat 2>/dev/null
+
+# SCM Breeze wraps commands once at load, before our functions exist; rerun its wrapper for these.
+function scmb_wrap {
+  declare -F _git_wrap_commands >/dev/null || return 0
+  local scmb_wrapped_shell_commands=("${@}")
+  _git_wrap_commands
+}
+
+function ccat {
+  local BG="${COLORFGBG##*;}"
+  local MODE="light"
+
+  if [[ "${BG}" =~ ^[0-68]$ ]]; then
+    MODE="dark"
+  fi
+
+  command ccat --bg="${MODE}" "${@}"
+}
+scmb_wrap ccat
 [[ -s "${LINUX_SETUP_DIR}/git.functions.sh" ]] && source "${LINUX_SETUP_DIR}/git.functions.sh"
 [[ -s "${LINUX_SETUP_DIR}/docker.functions.sh" ]] && source "${LINUX_SETUP_DIR}/docker.functions.sh"
 [[ -s "${LINUX_SETUP_DIR}/llm-helper.sh" ]] && source "${LINUX_SETUP_DIR}/llm-helper.sh"

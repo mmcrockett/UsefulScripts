@@ -23,6 +23,14 @@ readonly _SOFT_LINK_LIST=(
   "${HOME}/.bash_profile:${HOME}/.bashrc"
 )
 
+readonly _PATH_MAC_LIST=(
+  "/opt/homebrew/opt/mysql-client/bin"
+  "/opt/homebrew/opt/grep/libexec/gnubin"
+  "/opt/homebrew/opt/coreutils/libexec/gnubin"
+  "/opt/homebrew/opt/findutils/libexec/gnubin"
+  "/opt/homebrew/opt/libpq/bin"
+)
+
 readonly _SOFT_LINK_MAC_LIST=(
   # "${MAC_SETUP_DIR}/com.mcrockett.backup.plist:${HOME}/Library/LaunchAgents/com.mcrockett.backup.plist"
 )
@@ -43,6 +51,7 @@ if [ -z "${IS_DOCKER}" ]; then
 fi
 
 if [ -n "$(isMac)" ]; then
+  addToPathFromList "${_PATH_MAC_LIST[@]}"
   softLinkFromList "${_SOFT_LINK_MAC_LIST[@]}"
   export GVIM_NO_OPTS="/opt/homebrew/opt/macvim/bin/mvim"
 else
@@ -52,8 +61,8 @@ fi
 setupPrompt "green"
 
 export HISTSIZE=3000
-complete -r cd 2>/dev/null
-complete -r scp 2>/dev/null
+#complete -r cd 2>/dev/null
+#complete -r scp 2>/dev/null
 
 #PERL5LIB="/Users/mcrockett/perl5/lib/perl5${PERL5LIB+:}${PERL5LIB}"; export PERL5LIB;
 #PERL_LOCAL_LIB_ROOT="/Users/mcrockett/perl5${PERL_LOCAL_LIB_ROOT+:}${PERL_LOCAL_LIB_ROOT}"; export PERL_LOCAL_LIB_ROOT;
