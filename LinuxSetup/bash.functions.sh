@@ -799,7 +799,14 @@ function startScreenshotRenamer {
   command -v fswatch >/dev/null 2>&1 || return 0
   pgrep -f "fswatch ${HOME}/tmp" >/dev/null 2>&1 && return 0
 
-  ( screenshotRenamer ) >/tmp/screenshotRenamer.out.log 2>/tmp/screenshotRenamer.err.log & disown
+  local lock=/tmp/screenshotRenamer.lock
+  if ! mkdir "${lock}" 2>/dev/null; then
+    kill -0 "$(cat "${lock}/pid" 2>/dev/null)" 2>/dev/null && return 0
+    rm -rf "${lock}"
+    mkdir "${lock}" 2>/dev/null || return 0
+  fi
+
+  ( echo "${BASHPID}" > "${lock}/pid"; screenshotRenamer ) >/tmp/screenshotRenamer.out.log 2>/tmp/screenshotRenamer.err.log & disown
 }
 function screenshotRenamer {
   local FOLDER=~/tmp
@@ -824,7 +831,7 @@ function screenshotRenamer {
       rm -f "${dir}"/ss-latest.*
       ln -sf "${new_name}" "${dir}/ss-latest.${ext}"
 
-      if ! osascript -e "set the clipboard to (read (POSIX file \"${dir}/${new_name}\") as «class PNGf»)"; then
+      if ! osascript -e 'use scripting additions' -e "set the clipboard to (read (POSIX file \"${dir}/${new_name}\") as «class PNGf»)"; then
         echo "screenshotRenamer: failed to set clipboard for ${new_name}" >&2
       fi
 
